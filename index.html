@@ -343,20 +343,14 @@ $('copyBtn').onclick=async()=>{
 ['d','fArea','fCat','q'].forEach(id=>$(id).addEventListener('input',render));
 
 /* QR Code 掃描與解析（Z60885 2611 ... -> 品號 60885, 月份 11月） */
-let scanStream=null,scanRaf=0,scanCanvas=null,scanCtx=null,barcodeDetector=null;
+let scanStream=null,scanTimer=0,scanCanvas=null,scanCtx=null,barcodeDetector=null,isDecoding=false;
 
 function parseLabelCode(raw){
   const text=String(raw||'').trim();
-  // 優先比對 Z + 5碼品號 + 2碼年 + 2碼月（例如 Z6088526113014091B）
   let m=text.match(/^[A-Za-z]?(\d{5})(\d{2})(0[1-9]|1[0-2])/);
-  if(!m){
-    // 備援：在字串內尋找 5碼品號 + 2碼年 + 2碼月
-    m=text.match(/(?<!\d)(\d{5})(\d{2})(0[1-9]|1[0-2])(?!\d)/);
-  }
+  if(!m)m=text.match(/(?<!\d)(\d{5})(\d{2})(0[1-9]|1[0-2])(?!\d)/);
   if(!m)return null;
-  const itemNo=m[1];
-  const yy=m[2];
-  const monthNum=Number(m[3]);
+  const itemNo=m[1],yy=m[2],monthNum=Number(m[3]);
   return {itemNo,yy,monthNum,monthText:monthNum+'月'};
 }
 
@@ -373,21 +367,48 @@ function applyScannedCode(raw){
   closeScanner();
 }
 
+async function createDetector(){
+  if(!('BarcodeDetector' in window))return null;
+  try{
+    const supported=await BarcodeDetector.getSupportedFormats?.()||[];
+    const wanted=['qr_code','data_matrix'].filter(f=>supported.includes(f));
+    if(!wanted.length)return null;
+    return new BarcodeDetector({formats:wanted});
+  }catch(_){
+    return null;
+  }
+}
+
+function drawCenterCropToCanvas(source,sw,sh,maxWidth=720){
+  const cropRatio=0.65;
+  const cw=Math.max(1,Math.round(sw*cropRatio));
+  const ch=Math.max(1,Math.round(sh*cropRatio));
+  const sx=Math.round((sw-cw)/2);
+  const sy=Math.round((sh-ch)/2);
+  const scale=Math.min(1,maxWidth/cw);
+  const dw=Math.max(1,Math.round(cw*scale));
+  const dh=Math.max(1,Math.round(ch*scale));
+  if(!scanCanvas){scanCanvas=document.createElement('canvas');scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});}
+  scanCanvas.width=dw;
+  scanCanvas.height=dh;
+  scanCtx.drawImage(source,sx,sy,cw,ch,0,0,dw,dh);
+  return scanCanvas;
+}
+
 async function decodeFrame(video){
+  if(!video.videoWidth||!video.videoHeight)return null;
+  const canvas=drawCenterCropToCanvas(video,video.videoWidth,video.videoHeight,720);
   if(barcodeDetector){
     try{
-      const codes=await barcodeDetector.detect(video);
-      if(codes && codes.length && codes[0].rawValue)return codes[0].rawValue;
+      const codes=await barcodeDetector.detect(canvas);
+      if(codes?.[0]?.rawValue)return codes[0].rawValue;
     }catch(_){}
   }
-  if(typeof jsQR==='function' && video.videoWidth && video.videoHeight){
-    if(!scanCanvas){scanCanvas=document.createElement('canvas');scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});}
-    scanCanvas.width=video.videoWidth;
-    scanCanvas.height=video.videoHeight;
-    scanCtx.drawImage(video,0,0,scanCanvas.width,scanCanvas.height);
-    const img=scanCtx.getImageData(0,0,scanCanvas.width,scanCanvas.height);
-    const qr=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
-    if(qr && qr.data)return qr.data;
+  if(typeof jsQR==='function'){
+    const img=scanCtx.getImageData(0,0,canvas.width,canvas.height);
+    // 先用較快的 dontInvert，抓不到再偶爾反轉
+    const qr=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
+    if(qr?.data)return qr.data;
   }
   return null;
 }
@@ -397,11 +418,7 @@ async function openScanner(){
   $('scanModal').setAttribute('aria-hidden','false');
   $('scanRaw').textContent='';
   $('scanStatus').textContent='啟動相機中…';
-
-  if('BarcodeDetector' in window){
-    try{barcodeDetector=new BarcodeDetector({formats:['qr_code','data_matrix']});}
-    catch(_){barcodeDetector=null;}
-  }
+  barcodeDetector=await createDetector();
 
   if(!navigator.mediaDevices?.getUserMedia){
     $('scanStatus').textContent='此瀏覽器不支援相機串流，請改用「拍/選圖片辨識」';
@@ -416,23 +433,31 @@ async function openScanner(){
     const video=$('scanVideo');
     video.srcObject=scanStream;
     await video.play();
-    $('scanStatus').textContent='對準 QR Code 中…';
+    $('scanStatus').textContent='對準中央框內 QR Code…';
 
-    const tick=async()=>{
+    const loop=async()=>{
       if(!scanStream)return;
-      const val=await decodeFrame(video);
-      if(val){applyScannedCode(val);return;}
-      scanRaf=requestAnimationFrame(tick);
+      if(!isDecoding){
+        isDecoding=true;
+        try{
+          const val=await decodeFrame(video);
+          if(val){applyScannedCode(val);return;}
+        }finally{
+          isDecoding=false;
+        }
+      }
+      scanTimer=setTimeout(loop,220);
     };
-    scanRaf=requestAnimationFrame(tick);
-  }catch(err){
+    scanTimer=setTimeout(loop,250);
+  }catch(_){
     $('scanStatus').textContent='無法開啟相機（請確認 HTTPS 與權限），可改用「拍/選圖片辨識」';
   }
 }
 
 function closeScanner(){
-  cancelAnimationFrame(scanRaf);
-  scanRaf=0;
+  clearTimeout(scanTimer);
+  scanTimer=0;
+  isDecoding=false;
   if(scanStream){
     scanStream.getTracks().forEach(t=>t.stop());
     scanStream=null;
@@ -449,27 +474,35 @@ $('scanModal').onclick=e=>{if(e.target===$('scanModal'))closeScanner();};
 $('scanFile').onchange=async e=>{
   const file=e.target.files?.[0];
   if(!file)return;
+  const url=URL.createObjectURL(file);
   const img=new Image();
   img.onload=async()=>{
-    const canvas=document.createElement('canvas');
-    const ctx=canvas.getContext('2d',{willReadFrequently:true});
-    canvas.width=img.naturalWidth;
-    canvas.height=img.naturalHeight;
-    ctx.drawImage(img,0,0);
-    let val=null;
-    if(barcodeDetector){
-      try{const res=await barcodeDetector.detect(canvas);if(res?.[0]?.rawValue)val=res[0].rawValue;}catch(_){}
+    try{
+      const maxSide=1280;
+      const ratio=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
+      const w=Math.max(1,Math.round(img.naturalWidth*ratio));
+      const h=Math.max(1,Math.round(img.naturalHeight*ratio));
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      canvas.width=w;canvas.height=h;
+      ctx.drawImage(img,0,0,w,h);
+      let val=null;
+      if(barcodeDetector){
+        try{const res=await barcodeDetector.detect(canvas);if(res?.[0]?.rawValue)val=res[0].rawValue;}catch(_){}
+      }
+      if(!val && typeof jsQR==='function'){
+        const data=ctx.getImageData(0,0,w,h);
+        const qr=jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'});
+        if(qr?.data)val=qr.data;
+      }
+      if(val)applyScannedCode(val);
+      else $('scanStatus').textContent='圖片中未偵測到 QR Code，請靠近重拍或手動輸入';
+    }finally{
+      URL.revokeObjectURL(url);
+      e.target.value='';
     }
-    if(!val && typeof jsQR==='function'){
-      const data=ctx.getImageData(0,0,canvas.width,canvas.height);
-      const qr=jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'});
-      if(qr?.data)val=qr.data;
-    }
-    if(val)applyScannedCode(val);
-    else $('scanStatus').textContent='圖片中未偵測到 QR Code，請靠近重拍或手動輸入';
-    e.target.value='';
   };
-  img.src=URL.createObjectURL(file);
+  img.src=url;
 };
 
 render();
