@@ -13,6 +13,656 @@ body{margin:0;background:#f4f6f9;color:#16202a;padding:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 input,select,button,textarea{padding:9px;border:1px solid #cfd7e3;border-radius:8px;font-size:14px;background:#fff}
 button{background:#0f62fe;color:#fff;border:0;font-weight:600;cursor:pointer}
+button:disabled{background:#94a3b8;cursor:not-allowed}
+.ghost{background:#eef2f7;color:#16202a}
+.item-box{display:flex;gap:4px;align-items:stretch}
+.item-box input{flex:1;min-width:0}
+.scan-btn{padding:0 10px;background:#fff;color:#16202a;border:2px solid #d93025;border-radius:8px;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.scan-btn:hover{background:#fff5f5}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{border:1px solid #e5e9f0;border-radius:8px;padding:8px;background:#fafbfd}
+.stat b{display:block;font-size:17px}
+.tbl{overflow:auto;max-height:420px;border:1px solid #e5e9f0;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{padding:6px 8px;border-bottom:1px solid #e5e9f0;text-align:left}
+thead th{position:sticky;top:0;background:#fff;z-index:2;box-shadow:0 1px 0 #e5e9f0}
+textarea{width:100%;min-height:170px;font-family:monospace;font-size:12px}
+.msg{font-size:13px;color:#0f62fe}
+.badge{font-size:12px;padding:4px 8px;border-radius:999px;background:#eef2f7;color:#334155}
+.badge.ro{background:#fef3c7;color:#92400e}
+
+/* 掃碼 Modal */
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.72);display:none;align-items:center;justify-content:center;padding:14px;z-index:999}
+.modal.open{display:flex}
+.modal-card{width:100%;max-width:460px;background:#fff;border-radius:12px;padding:14px;display:grid;gap:10px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.video-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:10px;overflow:hidden}
+.video-wrap video{width:100%;height:100%;object-fit:cover}
+.reticle{position:absolute;inset:18%;border:2px solid #38bdf8;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.35);pointer-events:none}
+.modal-note{font-size:12px;color:#5c6875;word-break:break-all}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="row">
+      <input type="date" id="d">
+      <span class="badge" id="modeBadge">檢查中</span>
+      <select id="fArea"><option value="">全部區域</option></select>
+      <select id="fCat"><option value="">全部類別</option><option>加工品</option><option>研磨品</option><option>拋光品</option></select>
+      <input id="q" placeholder="搜尋料號/備註" style="flex:1;min-width:140px">
+      <button class="ghost" id="reloadBtn" type="button">重讀雲端</button>
+      <button class="ghost" id="copyBtn" type="button">複製 LINE</button>
+      <button class="ghost" id="delDayBtn" type="button">清當日</button>
+      <select id="sortMode" title="表格排序方式">
+        <option value="area">排序：位置</option>
+        <option value="model">排序：同型號各地庫存</option>
+        <option value="qty">排序：庫存數量</option>
+      </select>
+      <select id="sortDir" title="排序方向">
+        <option value="desc">由高到低</option>
+        <option value="asc">由低至高</option>
+      </select>
+      <span class="msg" id="msg"></span>
+    </div>
+    <div class="stats">
+      <div class="stat"><small>筆數</small><b id="sCnt">0</b></div>
+      <div class="stat"><small>板</small><b id="sB">0</b></div>
+      <div class="stat"><small>落</small><b id="sT">0</b></div>
+      <div class="stat"><small>籃</small><b id="sK">0</b></div>
+    </div>
+  </div>
+
+  <form class="card" id="form">
+    <div class="grid">
+      <select id="area" required>
+        <option value="">請選擇區域</option>
+        <option value="__CUSTOM__">＋ 自訂義區域</option>
+        <option>#1走道 lối đi #1</option>
+        <option>管制口cửa quản chế</option>
+        <option>#12之間 khu vực giữa #1 #2</option>
+        <option>#23之間khu vực giữa #2 #3</option>
+        <option>#34之間khu vực giữa #3 #4</option>
+        <option>#4研磨 máy mài #4</option>
+        <option>#45之間khu vực giữa #4 #5</option>
+        <option>#5研磨 máy mài #5</option>
+        <option>#56之間 khu vực giữa #5#6</option>
+        <option>壓鑄#1~5 đúc #1~5</option>
+        <option>#67之間 khu vực giữa #6 #7</option>
+        <option>#78之間khu vực giữa #7 #8</option>
+        <option>#89之間 khu vực giữa #8 #9</option>
+        <option>壓鑄#6~9 đúc #6~9</option>
+        <option>#9走道 lối đi #9</option>
+        <option>北側走道 lối đi phía bắc</option>
+        <option>#10拋光</option>
+        <option>投料口</option>
+        <option>貨梯前</option>
+        <option>F走道</option>
+        <option>P辦門口</option>
+        <option>208</option>
+        <option>#15~17</option>
+        <option>量測室</option>
+        <option>教育訓練機</option>
+        <option>優化線</option>
+      </select>
+      <input id="customArea" placeholder="輸入新區域名稱" style="display:none">
+      <select id="cat"><option>加工品</option><option>研磨品</option><option>拋光品</option></select>
+      <div class="item-box">
+        <input id="item" placeholder="品號/品名" required>
+        <button type="button" class="scan-btn" id="scanBtn" title="相機掃描 QR Code">📷</button>
+      </div>
+      <input id="b" type="number" step="0.001" placeholder="板">
+      <input id="t" type="number" step="1" placeholder="落">
+      <input id="k" type="number" step="1" placeholder="籃">
+      <input id="m" type="text" inputmode="numeric" placeholder="月份（如 11 12）">
+      <input id="note" placeholder="備註">
+    </div>
+    <div class="row">
+      <button type="submit" id="subBtn">加入選定日期</button>
+      <button type="button" class="ghost" id="cancelBtn" style="display:none">取消修改</button>
+    </div>
+  </form>
+
+  <div class="card">
+    <div class="tbl"><table><thead><tr><th>區域</th><th>類別</th><th>品號</th><th>板</th><th>落</th><th>籃</th><th>月</th><th>備註</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="row">
+      <button type="button" id="reviseReplaceBtn">覆蓋建檔（下方文字）</button>
+      <span class="msg" style="color:#5c6875">僅限當天可覆蓋建檔；歷史資料請至 Google 試算表修改</span>
+    </div>
+    <textarea id="out" placeholder="可貼上 📌 區域 / ▪️ 類別 / 品號*數量單位 月份 (備註)"></textarea>
+  </div>
+</div>
+
+<!-- 相機掃碼視窗 -->
+<div class="modal" id="scanModal" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span>掃描標籤 QR Code</span>
+      <button type="button" class="ghost" id="closeScanBtn">關閉</button>
+    </div>
+    <div class="video-wrap">
+      <video id="scanVideo" playsinline muted></video>
+      <div class="reticle"></div>
+    </div>
+    <div class="row">
+      <label class="ghost" style="padding:8px 12px;border-radius:8px;cursor:pointer;font-size:13px">
+        拍/選圖片辨識
+        <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
+      </label>
+      <span class="modal-note" id="scanStatus">對準 QR Code 中…</span>
+    </div>
+    <div class="modal-note" id="scanRaw"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script>
+const API_URL = '貼上你的_GAS_EXEC_網址';
+const KEY='inv_v3',CUSTOM_KEY='inv_custom_areas',$=id=>document.getElementById(id);
+const BASE_AREAS=[...$('area').options].map(o=>o.value).filter(v=>v&&v!=='__CUSTOM__');
+const CAT_ORDER=['加工品','研磨品','拋光品'];
+
+const getTaipeiToday = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(new Date());
+const isTodaySelected = () => $('d').value === getTaipeiToday();
+
+let customAreas=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'[]');
+let AREA_ORDER=[...BASE_AREAS,...customAreas];
+const areaRank=a=>{const i=AREA_ORDER.indexOf(a);return i===-1?999:i;};
+const catRank=c=>{const i=CAT_ORDER.indexOf(c);return i===-1?999:i;};
+
+let rows=JSON.parse(localStorage.getItem(KEY)||'[]');
+let editId=null;
+let hasCloudLoaded=false;
+$('d').value=getTaipeiToday();
+
+function applyDateLock(){
+  const ro=!isTodaySelected();
+  const badge=$('modeBadge');
+  badge.textContent=ro?'歷史/非當日：唯讀':'今天：可編輯';
+  badge.classList.toggle('ro',ro);
+  $('subBtn').disabled=ro;
+  $('reviseReplaceBtn').disabled=ro;
+  $('delDayBtn').disabled=ro;
+  $('scanBtn').disabled=ro;
+  $('out').readOnly=ro;
+  if(ro)resetEdit();
+}
+
+function rebuildAreaSelect(selected=''){
+  AREA_ORDER=[...new Set([...BASE_AREAS,...customAreas,...rows.map(r=>r.area).filter(Boolean)])];
+  const opts=[
+    '<option value="">請選擇區域</option>',
+    '<option value="__CUSTOM__">＋ 自訂義區域</option>',
+    ...AREA_ORDER.map(a=>`<option value="${a.replace(/"/g,'&quot;')}">${a}</option>`)
+  ];
+  $('area').innerHTML=opts.join('');
+  if(selected && AREA_ORDER.includes(selected))$('area').value=selected;
+}
+
+function syncCustomAreaInput(){
+  const isCustom=$('area').value==='__CUSTOM__';
+  $('customArea').style.display=isCustom?'':'none';
+  $('customArea').required=isCustom;
+  if(isCustom)$('customArea').focus();
+}
+
+rebuildAreaSelect(localStorage.getItem('inv_area')||'');
+syncCustomAreaInput();
+$('area').addEventListener('change',()=>{
+  syncCustomAreaInput();
+  if($('area').value && $('area').value!=='__CUSTOM__')localStorage.setItem('inv_area',$('area').value);
+});
+
+const saveLocal=()=>localStorage.setItem(KEY,JSON.stringify(rows));
+const num=v=>v===''||v==null?'':Number(v);
+const qtyVal=v=>typeof v==='number'&&!Number.isNaN(v)?v:0;
+const setMsg=t=>{$('msg').textContent=t;clearTimeout(window._mt);window._mt=setTimeout(()=>$('msg').textContent='',3500);};
+const resetEdit=()=>{editId=null;$('subBtn').textContent='加入選定日期';$('cancelBtn').style.display='none';};
+
+function buildLineText(d,filtered){
+  const lineList=[...filtered].sort((a,b)=>areaRank(a.area)-areaRank(b.area)||catRank(a.cat)-catRank(b.cat)||String(a.item).localeCompare(String(b.item)));
+  const areaMap=new Map();
+  lineList.forEach(r=>{
+    const a=r.area||'未標示區域';
+    if(!areaMap.has(a))areaMap.set(a,new Map());
+    const catMap=areaMap.get(a);
+    const c=r.cat||'未分類';
+    if(!catMap.has(c))catMap.set(c,[]);
+    catMap.get(c).push(r);
+  });
+  const sortedAreas=[...areaMap.keys()].sort((a,b)=>areaRank(a)-areaRank(b)||a.localeCompare(b));
+  const lines=[`📌 ${d} 點料`];
+  for(const a of sortedAreas){
+    lines.push(`\n📌 ${a}`);
+    const catMap=areaMap.get(a);
+    const sortedCats=[...catMap.keys()].sort((x,y)=>catRank(x)-catRank(y)||x.localeCompare(y));
+    for(const c of sortedCats){
+      lines.push(`▪️ ${c}`);
+      for(const r of catMap.get(c)){
+        const u=`${r.b!==''?r.b+'板':''}${r.t!==''?r.t+'落':''}${r.k!==''?r.k+'籃':''}`;
+        lines.push(` ${r.item}*${u} ${r.m}${r.note?' ('+r.note+')':''}`);
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+async function syncDayToCloud(action='replace', customRawText=null){
+  saveLocal();
+  const date=$('d').value;
+  if(date!==getTaipeiToday()){
+    setMsg('僅限修改當天資料，歷史紀錄請至試算表改');
+    return false;
+  }
+  if(!API_URL || API_URL.includes('貼上你的_GAS_EXEC_網址'))return true;
+
+  const dayRows=rows.filter(r=>r.date===date);
+  const rawText=customRawText!==null ? customRawText : (action==='clear' ? '' : buildLineText(date,dayRows));
+  try{
+    const res=await fetch(API_URL,{
+      method:'POST',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({action,date,rows:dayRows,rawText})
+    });
+    const data=await res.json();
+    if(!data.ok){
+      setMsg(data.message || data.error || '雲端寫入被拒絕');
+      return false;
+    }
+    setMsg(action==='clear'?'已同步清空當日雲端資料':`已同步雲端（${data.count} 筆）`);
+    return true;
+  }catch(_){
+    setMsg('雲端連線失敗，已先存本機快取');
+    return false;
+  }
+}
+
+async function loadDayFromCloud(date){
+  applyDateLock();
+  if(!API_URL || API_URL.includes('https://script.google.com/macros/s/AKfycbw9CMrCM4F3OxRe5U7ISzFeqvOLtxTVfOOz_YmLF9u3ycpVx-UjfivjFJJY-WSNj4I/exec')){
+    render();
+    return;
+  }
+  setMsg('讀取雲端資料中…');
+  try{
+    const res=await fetch(`${API_URL}?date=${encodeURIComponent(date)}`);
+    const data=await res.json();
+    if(data && data.ok){
+      const cloudRows=(data.rows||[]).map((r,idx)=>({
+        id:r.id||`${date}-${idx}`,
+        date,
+        area:r.area||'',
+        cat:r.cat||'',
+        item:String(r.item||''),
+        b:r.b===''||r.b==null?'':Number(r.b),
+        t:r.t===''||r.t==null?'':Number(r.t),
+        k:r.k===''||r.k==null?'':Number(r.k),
+        m:r.m||'',
+        note:r.note||''
+      }));
+      rows=[...rows.filter(r=>r.date!==date),...cloudRows];
+      customAreas=[...new Set([...customAreas,...cloudRows.map(r=>r.area).filter(a=>a&&!BASE_AREAS.includes(a))])];
+      localStorage.setItem(CUSTOM_KEY,JSON.stringify(customAreas));
+      rebuildAreaSelect($('area').value);
+      saveLocal();
+      hasCloudLoaded=true;
+      render(data.rawText);
+      setMsg(`已載入 ${date}（${cloudRows.length} 筆）`);
+      return;
+    }
+  }catch(_){}
+  render();
+  setMsg('雲端讀取失敗，顯示本機快取');
+}
+
+function normalizeMonths(raw){
+  const parts=String(raw||'').match(/\d{1,2}/g)||[];
+  const valid=[...new Set(parts.map(Number).filter(n=>n>=1&&n<=12).map(n=>n+'月'))];
+  return valid.join(' ');
+}
+
+$('m').addEventListener('keydown',e=>{
+  if(e.key!==' ')return;
+  const val=$('m').value;
+  const m=val.match(/(?:^|\s)(\d{1,2})$/);
+  if(!m)return;
+  e.preventDefault();
+  const n=Math.min(12,Math.max(1,Number(m[1])));
+  $('m').value=val.slice(0,m.index)+(m.index>0?' ':'')+n+'月 ';
+});
+
+function extractDate(txt,fallback){
+  const m=txt.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  return m?m[1]:fallback;
+}
+
+function parseBatch(txt,date){
+  let area='',cat='';const res=[];
+  for(let line of txt.split(/\r?\n/)){
+    line=line.replace(/^"+|"+$/g,'').replace(/\t+/g,' ').trim();
+    if(!line)continue;
+    if(line.startsWith('📌')){
+      const clean=line.replace(/^📌\s*/,'').trim();
+      if(/^\d{4}-\d{2}-\d{2}\b/.test(clean))continue;
+      area=clean;cat='';continue;
+    }
+    if(line.startsWith('▪️')){
+      cat=line.includes('加工')?'加工品':line.includes('研磨')?'研磨品':line.includes('拋光')?'拋光品':'';
+      continue;
+    }
+    const nm=line.match(/\(([^)]+)\)\s*$/),note=nm?nm[1].trim():'',head=nm?line.slice(0,nm.index):line;
+    const i=head.indexOf('*');if(i<0)continue;
+    const item=head.slice(0,i).trim(),rest=head.slice(i+1);
+    const g=u=>(rest.match(new RegExp('([0-9.]+)\\s*'+u))||[])[1]??'';
+    const ms=[...rest.matchAll(/(\d{1,2})\s*月/g)].map(x=>Number(x[1])+'月');
+    res.push({id:crypto.randomUUID?.()||Date.now()+Math.random(),date,area,cat,item,b:num(g('板')),t:num(g('落')),k:num(g('籃')),m:[...new Set(ms)].join(' '),note});
+  }
+  return res;
+}
+
+async function applyReverse(){
+  const today=getTaipeiToday();
+  if($('d').value!==today)return setMsg('歷史日期唯讀，無法覆蓋建檔');
+  const txt=$('out').value;
+  const targetDate=extractDate(txt,today);
+  if(targetDate!==today)return setMsg('僅限覆蓋當天資料，請勿修改文字中的日期');
+  const items=parseBatch(txt,targetDate);
+  if(!items.length)return setMsg('未解析到有效品項');
+  if(!confirm(`確定用 ${items.length} 筆覆蓋 ${targetDate} 的資料？`))return;
+  resetEdit();
+  rows=[...rows.filter(r=>r.date!==targetDate),...items];
+  customAreas=[...new Set([...customAreas,...items.map(r=>r.area).filter(a=>a&&!BASE_AREAS.includes(a))])];
+  localStorage.setItem(CUSTOM_KEY,JSON.stringify(customAreas));
+  rebuildAreaSelect($('area').value);
+  render();
+  await syncDayToCloud('replace',txt);
+}
+
+function compareQty(a,b,dirSign){
+  if(qtyVal(a.b)!==qtyVal(b.b))return (qtyVal(a.b)-qtyVal(b.b))*dirSign;
+  if(qtyVal(a.t)!==qtyVal(b.t))return (qtyVal(a.t)-qtyVal(b.t))*dirSign;
+  if(qtyVal(a.k)!==qtyVal(b.k))return (qtyVal(a.k)-qtyVal(b.k))*dirSign;
+  return 0;
+}
+
+function itemNumKey(item){
+  const s=String(item||'').trim();
+  const m=s.match(/\d+/);
+  return {hasNum:Boolean(m),num:m?Number(m[0]):Number.POSITIVE_INFINITY,raw:s};
+}
+
+function compareItemLowToHigh(a,b){
+  const ka=itemNumKey(a), kb=itemNumKey(b);
+  if(ka.hasNum && kb.hasNum && ka.num!==kb.num)return ka.num-kb.num;
+  if(ka.hasNum!==kb.hasNum)return ka.hasNum?-1:1;
+  return ka.raw.localeCompare(kb.raw,'zh-Hant',{numeric:true});
+}
+
+function sortTableRows(list,mode,dir){
+  const qtySign=dir==='asc'?1:-1;
+  const areaSign=dir==='asc'?1:-1;
+  const copy=[...list];
+
+  if(mode==='qty'){
+    const groupTotals=new Map();
+    for(const r of copy){
+      const key=`${r.cat||''}\0${String(r.item||'').trim()}`;
+      const cur=groupTotals.get(key)||{b:0,t:0,k:0};
+      cur.b+=qtyVal(r.b); cur.t+=qtyVal(r.t); cur.k+=qtyVal(r.k);
+      groupTotals.set(key,cur);
+    }
+    return copy.sort((a,b)=>{
+      const cDiff=catRank(a.cat)-catRank(b.cat);
+      if(cDiff!==0)return cDiff;
+      const itemA=String(a.item||'').trim(), itemB=String(b.item||'').trim();
+      if(itemA!==itemB){
+        const ga=groupTotals.get(`${a.cat||''}\0${itemA}`);
+        const gb=groupTotals.get(`${b.cat||''}\0${itemB}`);
+        const gDiff=compareQty(ga,gb,qtySign);
+        if(gDiff!==0)return gDiff;
+        return compareItemLowToHigh(itemA,itemB);
+      }
+      return compareQty(a,b,qtySign) || (areaRank(a.area)-areaRank(b.area))*areaSign;
+    });
+  }
+
+  if(mode==='model'){
+    return copy.sort((a,b)=>
+      catRank(a.cat)-catRank(b.cat)
+      || compareItemLowToHigh(a.item,b.item)
+      || (areaRank(a.area)-areaRank(b.area))*areaSign
+      || compareQty(a,b,qtySign)
+    );
+  }
+
+  return copy.sort((a,b)=>
+    (areaRank(a.area)-areaRank(b.area))*areaSign
+    || catRank(a.cat)-catRank(b.cat)
+    || compareItemLowToHigh(a.item,b.item)
+  );
+}
+
+function render(overrideRawText=null){
+  applyDateLock();
+  const d=$('d').value,day=rows.filter(r=>!d||r.date===d);
+  const areas=[...new Set(day.map(r=>r.area).filter(Boolean))].sort((a,b)=>areaRank(a)-areaRank(b)||a.localeCompare(b));
+  const pA=$('fArea').value;
+  $('fArea').innerHTML='<option value="">全部區域</option>'+areas.map(x=>`<option>${x}</option>`).join('');
+  $('fArea').value=areas.includes(pA)?pA:'';
+
+  const q=$('q').value.trim().toLowerCase(),ar=$('fArea').value,cat=$('fCat').value;
+  const filtered=day.filter(r=>(!ar||r.area===ar)&&(!cat||r.cat===cat)&&(!q||Object.values(r).join(' ').toLowerCase().includes(q)));
+
+  const sum=f=>+filtered.reduce((a,r)=>a+(typeof r[f]==='number'?r[f]:0),0).toFixed(3);
+  $('sCnt').textContent=filtered.length;$('sB').textContent=sum('b');$('sT').textContent=sum('t');$('sK').textContent=sum('k');
+
+  const ro=!isTodaySelected();
+  const tableList=sortTableRows(filtered,$('sortMode').value,$('sortDir').value);
+  $('tb').innerHTML=tableList.map(r=>`<tr><td>${r.area}</td><td>${r.cat}</td><td>${r.item}</td><td>${r.b}</td><td>${r.t}</td><td>${r.k}</td><td>${r.m}</td><td>${r.note}</td><td><button class="ghost" ${ro?'disabled':''} onclick="editRow('${r.id}')">改</button> <button class="ghost" ${ro?'disabled':''} onclick="delRow('${r.id}')">✕</button></td></tr>`).join('');
+
+  $('out').value = (overrideRawText && hasCloudLoaded) ? overrideRawText : buildLineText(d,filtered);
+}
+
+window.editRow=id=>{
+  if(!isTodaySelected())return setMsg('歷史日期唯讀');
+  const r=rows.find(x=>String(x.id)===String(id));
+  if(!r)return;
+  editId=r.id;
+  $('d').value=r.date;
+  rebuildAreaSelect(r.area);
+  $('area').value=AREA_ORDER.includes(r.area)?r.area:'__CUSTOM__';
+  syncCustomAreaInput();
+  if($('area').value==='__CUSTOM__')$('customArea').value=r.area;
+  $('cat').value=r.cat;$('item').value=r.item;
+  $('b').value=r.b;$('t').value=r.t;$('k').value=r.k;
+  $('m').value=r.m||'';$('note').value=r.note;
+  $('subBtn').textContent='儲存修改';$('cancelBtn').style.display='';
+  $('form').scrollIntoView({behavior:'smooth',block:'nearest'});
+};
+window.delRow=async id=>{
+  if(!isTodaySelected())return setMsg('歷史日期唯讀');
+  if(String(editId)===String(id))resetEdit();
+  rows=rows.filter(r=>String(r.id)!==String(id));
+  render();
+  await syncDayToCloud('replace');
+};
+$('cancelBtn').onclick=()=>{resetEdit();$('customArea').value='';['item','b','t','k','m','note'].forEach(id=>$(id).value='');};
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  if(!isTodaySelected())return setMsg('歷史日期唯讀');
+  let area=$('area').value;
+  if(area==='__CUSTOM__'){
+    area=$('customArea').value.trim();
+    if(!area)return setMsg('請輸入自訂義區域');
+    if(!BASE_AREAS.includes(area) && !customAreas.includes(area)){
+      customAreas.push(area);
+      localStorage.setItem(CUSTOM_KEY,JSON.stringify(customAreas));
+    }
+    rebuildAreaSelect(area);
+    $('area').value=area;
+    syncCustomAreaInput();
+    $('customArea').value='';
+  }
+  localStorage.setItem('inv_area',area);
+  const mv=normalizeMonths($('m').value);
+  const rec={date:$('d').value,area,cat:$('cat').value,item:$('item').value.trim(),b:num($('b').value),t:num($('t').value),k:num($('k').value),m:mv,note:$('note').value.trim()};
+  if(editId!==null){
+    rows=rows.map(r=>String(r.id)===String(editId)?{...r,...rec}:r);
+    resetEdit();
+  }else{
+    rows.push({id:crypto.randomUUID?.()||Date.now()+Math.random(),...rec});
+  }
+  render();
+  await syncDayToCloud('replace');
+};
+$('reviseReplaceBtn').onclick=applyReverse;
+$('delDayBtn').onclick=async()=>{
+  const d=$('d').value;
+  if(d!==getTaipeiToday())return setMsg('歷史日期唯讀，無法清空');
+  if(confirm(`清空 ${d}？`)){
+    resetEdit();
+    rows=rows.filter(r=>r.date!==d);
+    render();
+    await syncDayToCloud('clear','');
+  }
+};
+$('copyBtn').onclick=async()=>{
+  const txt=$('out').value;
+  try{await navigator.clipboard.writeText(txt);setMsg('已複製');}
+  catch{$('out').select();document.execCommand('copy');setMsg('已複製');}
+};
+$('reloadBtn').onclick=()=>loadDayFromCloud($('d').value);
+$('d').addEventListener('change',()=>loadDayFromCloud($('d').value));
+['fArea','fCat','q','sortMode','sortDir'].forEach(id=>$(id).addEventListener('input',()=>render()));
+
+/* QR Code 掃描與解析（Z60885 2611 ... -> 品號 60885, 月份 11月） */
+let scanStream=null,scanTimer=0,scanCanvas=null,scanCtx=null,barcodeDetector=null,isDecoding=false;
+
+function parseLabelCode(raw){
+  const text=String(raw||'').trim();
+  let m=text.match(/^[A-Za-z]?(\d{5})(\d{2})(0[1-9]|1[0-2])/);
+  if(!m)m=text.match(/(?<!\d)(\d{5})(\d{2})(0[1-9]|1[0-2])(?!\d)/);
+  if(!m)return null;
+  const itemNo=m[1],yy=m[2],monthNum=Number(m[3]);
+  return {itemNo,yy,monthNum,monthText:monthNum+'月'};
+}
+
+function applyScannedCode(raw){
+  const parsed=parseLabelCode(raw);
+  $('scanRaw').textContent='內容：'+raw;
+  if(!parsed){$('scanStatus').textContent='無法辨識品號/年月格式，可手動修改';return;}
+  $('item').value=parsed.itemNo;
+  $('m').value=parsed.monthText;
+  setMsg(`已帶入品號 ${parsed.itemNo}、月份 ${parsed.monthText}`);
+  closeScanner();
+}
+
+async function createDetector(){
+  if(!('BarcodeDetector' in window))return null;
+  try{
+    const supported=await BarcodeDetector.getSupportedFormats?.()||[];
+    const wanted=['qr_code','data_matrix'].filter(f=>supported.includes(f));
+    return wanted.length?new BarcodeDetector({formats:wanted}):null;
+  }catch(_){return null;}
+}
+
+function drawCenterCropToCanvas(source,sw,sh,maxWidth=720){
+  const cw=Math.max(1,Math.round(sw*0.65)),ch=Math.max(1,Math.round(sh*0.65));
+  const sx=Math.round((sw-cw)/2),sy=Math.round((sh-ch)/2);
+  const scale=Math.min(1,maxWidth/cw);
+  if(!scanCanvas){scanCanvas=document.createElement('canvas');scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});}
+  scanCanvas.width=Math.max(1,Math.round(cw*scale));
+  scanCanvas.height=Math.max(1,Math.round(ch*scale));
+  scanCtx.drawImage(source,sx,sy,cw,ch,0,0,scanCanvas.width,scanCanvas.height);
+  return scanCanvas;
+}
+
+async function decodeFrame(video){
+  if(!video.videoWidth||!video.videoHeight)return null;
+  const canvas=drawCenterCropToCanvas(video,video.videoWidth,video.videoHeight,720);
+  if(barcodeDetector){try{const codes=await barcodeDetector.detect(canvas);if(codes?.[0]?.rawValue)return codes[0].rawValue;}catch(_){}}
+  if(typeof jsQR==='function'){
+    const img=scanCtx.getImageData(0,0,canvas.width,canvas.height);
+    const qr=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
+    if(qr?.data)return qr.data;
+  }
+  return null;
+}
+
+async function openScanner(){
+  if(!isTodaySelected())return setMsg('歷史日期唯讀');
+  $('scanModal').classList.add('open');
+  $('scanModal').setAttribute('aria-hidden','false');
+  $('scanRaw').textContent='';$('scanStatus').textContent='啟動相機中…';
+  barcodeDetector=await createDetector();
+  if(!navigator.mediaDevices?.getUserMedia){$('scanStatus').textContent='請改用「拍/選圖片辨識」';return;}
+  try{
+    scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    const video=$('scanVideo');video.srcObject=scanStream;await video.play();
+    $('scanStatus').textContent='對準中央框內 QR Code…';
+    const loop=async()=>{
+      if(!scanStream)return;
+      if(!isDecoding){isDecoding=true;try{const val=await decodeFrame(video);if(val){applyScannedCode(val);return;}}finally{isDecoding=false;}}
+      scanTimer=setTimeout(loop,220);
+    };
+    scanTimer=setTimeout(loop,250);
+  }catch(_){$('scanStatus').textContent='無法開啟相機，可改用「拍/選圖片辨識」';}
+}
+
+function closeScanner(){
+  clearTimeout(scanTimer);scanTimer=0;isDecoding=false;
+  if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null;}
+  $('scanVideo').srcObject=null;
+  $('scanModal').classList.remove('open');$('scanModal').setAttribute('aria-hidden','true');
+}
+
+$('scanBtn').onclick=openScanner;
+$('closeScanBtn').onclick=closeScanner;
+$('scanModal').onclick=e=>{if(e.target===$('scanModal'))closeScanner();};
+
+$('scanFile').onchange=async e=>{
+  const file=e.target.files?.[0];if(!file)return;
+  const url=URL.createObjectURL(file);const img=new Image();
+  img.onload=async()=>{
+    try{
+      const ratio=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+      const w=Math.max(1,Math.round(img.naturalWidth*ratio)),h=Math.max(1,Math.round(img.naturalHeight*ratio));
+      const canvas=document.createElement('canvas');const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      canvas.width=w;canvas.height=h;ctx.drawImage(img,0,0,w,h);
+      let val=null;
+      if(barcodeDetector){try{const res=await barcodeDetector.detect(canvas);if(res?.[0]?.rawValue)val=res[0].rawValue;}catch(_){}}
+      if(!val && typeof jsQR==='function'){
+        const data=ctx.getImageData(0,0,w,h);
+        const qr=jsQR(data.data,data.width,data.height,{inversionAttempts:'attemptBoth'});
+        if(qr?.data)val=qr.data;
+      }
+      if(val)applyScannedCode(val);
+      else $('scanStatus').textContent='圖片中未偵測到 QR Code';
+    }finally{URL.revokeObjectURL(url);e.target.value='';}
+  };
+  img.src=url;
+};
+
+loadDayFromCloud($('d').value);
+</script>
+</body>
+</html><!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>點料系統</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body{margin:0;background:#f4f6f9;color:#16202a;padding:12px}
+.wrap{max-width:960px;margin:auto;display:grid;gap:10px}
+.card{background:#fff;border:1px solid #dde3ec;border-radius:10px;padding:12px;display:grid;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+input,select,button,textarea{padding:9px;border:1px solid #cfd7e3;border-radius:8px;font-size:14px;background:#fff}
+button{background:#0f62fe;color:#fff;border:0;font-weight:600;cursor:pointer}
 .ghost{background:#eef2f7;color:#16202a}
 .item-box{display:flex;gap:4px;align-items:stretch}
 .item-box input{flex:1;min-width:0}
