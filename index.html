@@ -49,6 +49,15 @@ textarea{width:100%;min-height:170px;font-family:monospace;font-size:12px}
       <input id="q" placeholder="搜尋料號/備註" style="flex:1;min-width:140px">
       <button class="ghost" id="copyBtn" type="button">複製 LINE</button>
       <button class="ghost" id="delDayBtn" type="button">清當日</button>
+      <select id="sortMode" title="表格排序方式">
+        <option value="area">排序：位置</option>
+        <option value="model">排序：同型號各地庫存</option>
+        <option value="qty">排序：庫存數量</option>
+      </select>
+      <select id="sortDir" title="排序方向">
+        <option value="desc">由高到低</option>
+        <option value="asc">由低至高</option>
+      </select>
       <span class="msg" id="msg"></span>
     </div>
     <div class="stats">
@@ -183,6 +192,7 @@ $('area').addEventListener('change',()=>{
 
 const save=()=>{localStorage.setItem(KEY,JSON.stringify(rows));render();};
 const num=v=>v===''||v==null?'':Number(v);
+const qtyVal=v=>typeof v==='number'&&!Number.isNaN(v)?v:0;
 const setMsg=t=>{$('msg').textContent=t;clearTimeout(window._mt);window._mt=setTimeout(()=>$('msg').textContent='',2500);};
 const resetEdit=()=>{editId=null;$('subBtn').textContent='加入選定日期';$('cancelBtn').style.display='none';};
 
@@ -247,6 +257,79 @@ function applyReverse(){
   setMsg(`已覆蓋 ${targetDate}（${items.length} 筆）`);
 }
 
+function compareQty(a,b,dirSign){
+  if(qtyVal(a.b)!==qtyVal(b.b))return (qtyVal(a.b)-qtyVal(b.b))*dirSign;
+  if(qtyVal(a.t)!==qtyVal(b.t))return (qtyVal(a.t)-qtyVal(b.t))*dirSign;
+  if(qtyVal(a.k)!==qtyVal(b.k))return (qtyVal(a.k)-qtyVal(b.k))*dirSign;
+  return 0;
+}
+
+function itemNumKey(item){
+  const s=String(item||'').trim();
+  const m=s.match(/\d+/);
+  return {
+    hasNum: Boolean(m),
+    num: m ? Number(m[0]) : Number.POSITIVE_INFINITY,
+    raw: s
+  };
+}
+
+function compareItemLowToHigh(a,b){
+  const ka=itemNumKey(a), kb=itemNumKey(b);
+  if(ka.hasNum && kb.hasNum && ka.num!==kb.num)return ka.num-kb.num;
+  if(ka.hasNum!==kb.hasNum)return ka.hasNum?-1:1;
+  return ka.raw.localeCompare(kb.raw,'zh-Hant',{numeric:true});
+}
+
+function sortTableRows(list,mode,dir){
+  const qtySign=dir==='asc'?1:-1;
+  // 位置排序：asc = 由低至高（路線前到後），desc = 由高到低（路線後到前）
+  const areaSign=dir==='asc'?1:-1;
+  const copy=[...list];
+
+  if(mode==='qty'){
+    // 庫存數量排序：類別分開 → 同型號緊鄰（依該型號總庫存高低）→ 組內依數量與區域排
+    const groupTotals=new Map();
+    for(const r of copy){
+      const key=`${r.cat||''}\0${String(r.item||'').trim()}`;
+      const cur=groupTotals.get(key)||{b:0,t:0,k:0};
+      cur.b+=qtyVal(r.b); cur.t+=qtyVal(r.t); cur.k+=qtyVal(r.k);
+      groupTotals.set(key,cur);
+    }
+    return copy.sort((a,b)=>{
+      const cDiff=catRank(a.cat)-catRank(b.cat);
+      if(cDiff!==0)return cDiff;
+      const itemA=String(a.item||'').trim(), itemB=String(b.item||'').trim();
+      if(itemA!==itemB){
+        const ga=groupTotals.get(`${a.cat||''}\0${itemA}`);
+        const gb=groupTotals.get(`${b.cat||''}\0${itemB}`);
+        const gDiff=compareQty(ga,gb,qtySign);
+        if(gDiff!==0)return gDiff;
+        return compareItemLowToHigh(itemA,itemB);
+      }
+      return compareQty(a,b,qtySign) || (areaRank(a.area)-areaRank(b.area))*areaSign;
+    });
+  }
+
+  if(mode==='model'){
+    // 同型號各地庫存：先依「加工品 / 研磨品 / 拋光品」分開，再用品項數字由低到高排列（同型號緊鄰）
+    return copy.sort((a,b)=>{
+      const cDiff=catRank(a.cat)-catRank(b.cat);
+      if(cDiff!==0)return cDiff;
+      const iDiff=compareItemLowToHigh(a.item,b.item);
+      if(iDiff!==0)return iDiff;
+      return (areaRank(a.area)-areaRank(b.area))*areaSign || compareQty(a,b,qtySign);
+    });
+  }
+
+  // 預設：位置排序
+  return copy.sort((a,b)=>
+    (areaRank(a.area)-areaRank(b.area))*areaSign
+    || catRank(a.cat)-catRank(b.cat)
+    || compareItemLowToHigh(a.item,b.item)
+  );
+}
+
 function render(){
   const d=$('d').value,day=rows.filter(r=>!d||r.date===d);
   const areas=[...new Set(day.map(r=>r.area).filter(Boolean))].sort((a,b)=>areaRank(a)-areaRank(b)||a.localeCompare(b));
@@ -255,16 +338,18 @@ function render(){
   $('fArea').value=areas.includes(pA)?pA:'';
 
   const q=$('q').value.trim().toLowerCase(),ar=$('fArea').value,cat=$('fCat').value;
-  const list=day
-    .filter(r=>(!ar||r.area===ar)&&(!cat||r.cat===cat)&&(!q||Object.values(r).join(' ').toLowerCase().includes(q)))
-    .sort((a,b)=>areaRank(a.area)-areaRank(b.area)||catRank(a.cat)-catRank(b.cat)||String(a.item).localeCompare(String(b.item)));
+  const filtered=day.filter(r=>(!ar||r.area===ar)&&(!cat||r.cat===cat)&&(!q||Object.values(r).join(' ').toLowerCase().includes(q)));
 
-  const sum=f=>+list.reduce((a,r)=>a+(typeof r[f]==='number'?r[f]:0),0).toFixed(3);
-  $('sCnt').textContent=list.length;$('sB').textContent=sum('b');$('sT').textContent=sum('t');$('sK').textContent=sum('k');
-  $('tb').innerHTML=list.map(r=>`<tr><td>${r.area}</td><td>${r.cat}</td><td>${r.item}</td><td>${r.b}</td><td>${r.t}</td><td>${r.k}</td><td>${r.m}</td><td>${r.note}</td><td><button class="ghost" onclick="editRow('${r.id}')">改</button> <button class="ghost" onclick="delRow('${r.id}')">✕</button></td></tr>`).join('');
+  const sum=f=>+filtered.reduce((a,r)=>a+(typeof r[f]==='number'?r[f]:0),0).toFixed(3);
+  $('sCnt').textContent=filtered.length;$('sB').textContent=sum('b');$('sT').textContent=sum('t');$('sK').textContent=sum('k');
 
+  const tableList=sortTableRows(filtered,$('sortMode').value,$('sortDir').value);
+  $('tb').innerHTML=tableList.map(r=>`<tr><td>${r.area}</td><td>${r.cat}</td><td>${r.item}</td><td>${r.b}</td><td>${r.t}</td><td>${r.k}</td><td>${r.m}</td><td>${r.note}</td><td><button class="ghost" onclick="editRow('${r.id}')">改</button> <button class="ghost" onclick="delRow('${r.id}')">✕</button></td></tr>`).join('');
+
+  // LINE 輸出固定維持原本的位置/類別順序
+  const lineList=[...filtered].sort((a,b)=>areaRank(a.area)-areaRank(b.area)||catRank(a.cat)-catRank(b.cat)||String(a.item).localeCompare(String(b.item)));
   const areaMap=new Map();
-  list.forEach(r=>{
+  lineList.forEach(r=>{
     const a=r.area||'未標示區域';
     if(!areaMap.has(a))areaMap.set(a,new Map());
     const catMap=areaMap.get(a);
@@ -340,7 +425,7 @@ $('copyBtn').onclick=async()=>{
   try{await navigator.clipboard.writeText(txt);setMsg('已複製');}
   catch{$('out').select();document.execCommand('copy');setMsg('已複製');}
 };
-['d','fArea','fCat','q'].forEach(id=>$(id).addEventListener('input',render));
+['d','fArea','fCat','q','sortMode','sortDir'].forEach(id=>$(id).addEventListener('input',render));
 
 /* QR Code 掃描與解析（Z60885 2611 ... -> 品號 60885, 月份 11月） */
 let scanStream=null,scanTimer=0,scanCanvas=null,scanCtx=null,barcodeDetector=null,isDecoding=false;
@@ -374,23 +459,18 @@ async function createDetector(){
     const wanted=['qr_code','data_matrix'].filter(f=>supported.includes(f));
     if(!wanted.length)return null;
     return new BarcodeDetector({formats:wanted});
-  }catch(_){
-    return null;
-  }
+  }catch(_){return null;}
 }
 
 function drawCenterCropToCanvas(source,sw,sh,maxWidth=720){
   const cropRatio=0.65;
   const cw=Math.max(1,Math.round(sw*cropRatio));
   const ch=Math.max(1,Math.round(sh*cropRatio));
-  const sx=Math.round((sw-cw)/2);
-  const sy=Math.round((sh-ch)/2);
+  const sx=Math.round((sw-cw)/2),sy=Math.round((sh-ch)/2);
   const scale=Math.min(1,maxWidth/cw);
-  const dw=Math.max(1,Math.round(cw*scale));
-  const dh=Math.max(1,Math.round(ch*scale));
+  const dw=Math.max(1,Math.round(cw*scale)),dh=Math.max(1,Math.round(ch*scale));
   if(!scanCanvas){scanCanvas=document.createElement('canvas');scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});}
-  scanCanvas.width=dw;
-  scanCanvas.height=dh;
+  scanCanvas.width=dw;scanCanvas.height=dh;
   scanCtx.drawImage(source,sx,sy,cw,ch,0,0,dw,dh);
   return scanCanvas;
 }
@@ -399,14 +479,10 @@ async function decodeFrame(video){
   if(!video.videoWidth||!video.videoHeight)return null;
   const canvas=drawCenterCropToCanvas(video,video.videoWidth,video.videoHeight,720);
   if(barcodeDetector){
-    try{
-      const codes=await barcodeDetector.detect(canvas);
-      if(codes?.[0]?.rawValue)return codes[0].rawValue;
-    }catch(_){}
+    try{const codes=await barcodeDetector.detect(canvas);if(codes?.[0]?.rawValue)return codes[0].rawValue;}catch(_){}
   }
   if(typeof jsQR==='function'){
     const img=scanCtx.getImageData(0,0,canvas.width,canvas.height);
-    // 先用較快的 dontInvert，抓不到再偶爾反轉
     const qr=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});
     if(qr?.data)return qr.data;
   }
@@ -419,12 +495,10 @@ async function openScanner(){
   $('scanRaw').textContent='';
   $('scanStatus').textContent='啟動相機中…';
   barcodeDetector=await createDetector();
-
   if(!navigator.mediaDevices?.getUserMedia){
     $('scanStatus').textContent='此瀏覽器不支援相機串流，請改用「拍/選圖片辨識」';
     return;
   }
-
   try{
     scanStream=await navigator.mediaDevices.getUserMedia({
       video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
@@ -434,17 +508,12 @@ async function openScanner(){
     video.srcObject=scanStream;
     await video.play();
     $('scanStatus').textContent='對準中央框內 QR Code…';
-
     const loop=async()=>{
       if(!scanStream)return;
       if(!isDecoding){
         isDecoding=true;
-        try{
-          const val=await decodeFrame(video);
-          if(val){applyScannedCode(val);return;}
-        }finally{
-          isDecoding=false;
-        }
+        try{const val=await decodeFrame(video);if(val){applyScannedCode(val);return;}}
+        finally{isDecoding=false;}
       }
       scanTimer=setTimeout(loop,220);
     };
@@ -455,13 +524,8 @@ async function openScanner(){
 }
 
 function closeScanner(){
-  clearTimeout(scanTimer);
-  scanTimer=0;
-  isDecoding=false;
-  if(scanStream){
-    scanStream.getTracks().forEach(t=>t.stop());
-    scanStream=null;
-  }
+  clearTimeout(scanTimer);scanTimer=0;isDecoding=false;
+  if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null;}
   $('scanVideo').srcObject=null;
   $('scanModal').classList.remove('open');
   $('scanModal').setAttribute('aria-hidden','true');
@@ -480,12 +544,10 @@ $('scanFile').onchange=async e=>{
     try{
       const maxSide=1280;
       const ratio=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));
-      const w=Math.max(1,Math.round(img.naturalWidth*ratio));
-      const h=Math.max(1,Math.round(img.naturalHeight*ratio));
+      const w=Math.max(1,Math.round(img.naturalWidth*ratio)),h=Math.max(1,Math.round(img.naturalHeight*ratio));
       const canvas=document.createElement('canvas');
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      canvas.width=w;canvas.height=h;
-      ctx.drawImage(img,0,0,w,h);
+      canvas.width=w;canvas.height=h;ctx.drawImage(img,0,0,w,h);
       let val=null;
       if(barcodeDetector){
         try{const res=await barcodeDetector.detect(canvas);if(res?.[0]?.rawValue)val=res[0].rawValue;}catch(_){}
@@ -497,10 +559,7 @@ $('scanFile').onchange=async e=>{
       }
       if(val)applyScannedCode(val);
       else $('scanStatus').textContent='圖片中未偵測到 QR Code，請靠近重拍或手動輸入';
-    }finally{
-      URL.revokeObjectURL(url);
-      e.target.value='';
-    }
+    }finally{URL.revokeObjectURL(url);e.target.value='';}
   };
   img.src=url;
 };
